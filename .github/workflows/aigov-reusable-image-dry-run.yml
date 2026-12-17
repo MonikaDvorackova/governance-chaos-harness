@@ -1,0 +1,54 @@
+name: Cross-repo AIGov image dry run
+on:
+  push:
+    branches:
+      - feat/aigov-reusable-image-dry-run
+    paths:
+      - '.github/workflows/aigov-reusable-image-dry-run.yml'
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Build and export two real local Docker images
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build synthetic
+          printf 'FROM scratch\nCOPY fixture.txt /fixture.txt\n' > build/Dockerfile
+          for variant in a b; do
+            printf 'synthetic image variant %s from %s\n' "$variant" "$GITHUB_SHA" > build/fixture.txt
+            docker build --network=none --pull=false --no-cache \
+              --tag "aigov-fixture:$variant" build
+            docker image inspect "aigov-fixture:$variant" --format '{{.Id}}' \
+              | tee "synthetic/$variant.image-id"
+            docker image save -o "synthetic/$variant.tar" "aigov-fixture:$variant"
+            tar -tf "synthetic/$variant.tar" | grep -Fx manifest.json
+          done
+          test "$(cat synthetic/a.image-id)" != "$(cat synthetic/b.image-id)"
+          sha256sum synthetic/a.tar synthetic/b.tar
+      - name: Attest the archived image A
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: synthetic/a.tar
+      - name: Attest the archived image B
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: synthetic/b.tar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aigov-synthetic-image-archives
+          path: synthetic/*.tar
+          if-no-files-found: error
+          retention-days: 1
+  prove-with-aigov:
+    needs: build
+    permissions:
+      contents: read
+      attestations: read
+    uses: AIGovDev/aigov-core/.github/workflows/reusable-attested-image-dry-run.yml@45a33f2eea49c378415ed1ba2a2b80629b2073e1
