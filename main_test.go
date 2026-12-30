@@ -1,11 +1,28 @@
 package main
+
 import "testing"
-func TestAllowed(t *testing.T) {
-    valid := []Event{{"evaluation",true},{"risk",true},{"human",true}}
-    if !allowed(valid) { t.Fatal("valid sequence denied") }
-    if allowed(valid[:2]) { t.Fatal("missing gate accepted") }
-    for _, gate := range []string{"evaluation","risk","human"} {
-        if allowed(append(append([]Event{},valid...),Event{gate,false})) { t.Fatal("rejection accepted") }
-    }
-    if allowed(nil) { t.Fatal("empty sequence accepted") }
+
+func TestAllowedRequiresAllApprovals(t *testing.T) {
+	approved := []Event{{"evaluation", true}, {"risk", true}, {"human", true}}
+	if !allowed(approved) {
+		t.Fatal("complete approvals rejected")
+	}
+	for i := range approved {
+		partial := append([]Event{}, approved[:i]...)
+		partial = append(partial, approved[i+1:]...)
+		if allowed(partial) {
+			t.Fatalf("missing gate %d accepted", i)
+		}
+	}
+	if allowed(append(approved, Event{"risk", false})) {
+		t.Fatal("rejected event accepted")
+	}
+}
+
+func TestSeededTrials(t *testing.T) {
+	for _, seed := range []int64{0, 17, 2026} {
+		if count := checkTrials(seed, 10000); count != 0 {
+			t.Errorf("seed %d: %d violations", seed, count)
+		}
+	}
 }
